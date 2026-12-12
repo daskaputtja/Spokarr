@@ -2,7 +2,7 @@
 import fs from 'node:fs/promises';
 import fss from 'node:fs';
 import path from 'node:path';
-import { absAddTags, absEnabled, absImproveChapters, absItems, absListKnown, absMatch, absScan } from './abs.mjs';
+import { absAddTags, absEnabled, absImproveChapters, absItems, absListKnown, absMatch, absScan, absServerKind } from './abs.mjs';
 import { contentLanguage, getBook, region } from './audible.mjs';
 import { findReleases, searchesChaptarr } from './indexers.mjs';
 import { CLIENT_NAMES, clientStatus, removeClientDownload, startClientDownload } from './downloads.mjs';
@@ -722,8 +722,10 @@ const linkCurrent = (req, dir) => req.status === 'available' && req.path === dir
 async function linkInAbs(req, tries = 24, { scan = true } = {}) {
   if (!absEnabled()) return true;
   const dir = req.path;
-  if (scan) await absScan();
   const absPath = path.join(state.settings.abs.libraryMount || LIBRARY_DIR, path.relative(LIBRARY_DIR, dir));
+  if (scan) await absScan(absPath);
+  // Silo: no match (it takes the ASIN from the tags or folder name, not from the call) and no tags (not stored)
+  const silo = await absServerKind().catch(() => 'abs') === 'silo';
   for (let i = 0; i < tries; i++) {
     await new Promise((r) => setTimeout(r, 5000));
     if (!linkCurrent(req, dir)) return false;
@@ -741,13 +743,15 @@ async function linkInAbs(req, tries = 24, { scan = true } = {}) {
       req.absId = item.id;
       // A manual book is exactly the edition that is no longer on Audible: matching it would overwrite
       // narrator and runtime with the current edition, so its own metadata.json stays authoritative.
-      if (!req.book?.manual) await absMatch(item.id, req.asin, region().abs).catch(() => false);
+      if (!req.book?.manual && !silo) await absMatch(item.id, req.asin, region().abs).catch(() => false);
       if (!linkCurrent(req, dir)) return false;
-      const chapters = await absImproveChapters(item.id, req.book?.manual ? null : req.asin, state.settings.general.region).catch((e) => `error ${e.message}`);
+      // the region the gate found the book in: a UK ASIN is not on the US store
+      const chapterRegion = req.verify?.region || state.settings.general.region;
+      const chapters = await absImproveChapters(item.id, req.book?.manual ? null : req.asin, chapterRegion).catch((e) => `error ${e.message}`);
       if (chapters !== 'kept') (String(chapters).startsWith('error') ? logWarn : log)('Chapters', req.book.title, '→', chapters);
       if (!linkCurrent(req, dir)) return false;
       const u = state.users.find((x) => x.id === req.requestedBy);
-      if (u && state.settings.general.tagRequester) {
+      if (u && state.settings.general.tagRequester && !silo) {
         await absAddTags(item.id, [`Requested by ${u.username}`]).catch((e) => log('Tagging failed:', e.message));
       }
       uncache('abs:items');

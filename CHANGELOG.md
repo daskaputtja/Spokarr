@@ -6,6 +6,12 @@ versions follow [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Silo.** Spokarr works with [Silo](https://siloserver.org) through Silo's Audiobookshelf-compatible
+  port and recognises it on its own. With Silo it leaves out the two calls Silo ignores (the Audible match
+  and the "Requested by" tag), takes Audible chapters straight from Audnexus in the region the book was
+  verified in (Silo's chapter search finds nothing), still only when the running time is within 1 %, and,
+  if Silo's own address is entered under Settings → Audiobookshelf, scans only the new book's folder
+  instead of the whole library. Silo identifies a book by its tags and folder name, not by `metadata.json`.
 - **Verification before import.** A finished download goes into the library only once it has shown that it
   is the recording that was requested: the ASIN in the store it was requested from is still listed, its
   title, series position and narrators are unchanged, it is not a dramatisation or an abridged edition

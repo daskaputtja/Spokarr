@@ -215,8 +215,16 @@ export async function absItems({ strict = false, fresh = false } = {}) {
  * while a forced scan re-reads the metadata.json of every book in the library and so undoes the
  * chapters, the Audible match and the edits made in Audiobookshelf since (#237).
  */
-export async function absScan() {
+export async function absScan(serverPath = '') {
   try {
+    // Silo can scan one folder: the new book is found without walking the whole library
+    if (serverPath && siloUrl() && await absServerKind().catch(() => 'abs') === 'silo') {
+      const r = await fetch(`${siloUrl()}/api/v2/scan`, {
+        method: 'POST', headers: headers(), body: JSON.stringify({ path: serverPath }), signal: AbortSignal.timeout(15000),
+      }).catch((e) => ({ ok: false, status: e.message }));
+      if (r.ok) return true;
+      log('Silo folder scan failed (', r.status, '), scanning the library instead');
+    }
     const lib = await libraryId();
     const r = await fetch(`${cfg().url}/api/libraries/${lib}/scan`, { method: 'POST', headers: headers(), signal: AbortSignal.timeout(15000) });
     return r.ok;
@@ -227,6 +235,33 @@ export async function absScan() {
     uncache('abs:items');
   }
 }
+
+// ---------- Silo ----------
+// Silo (siloserver.org) serves the Audiobookshelf API on a port of its own, for Audiobookshelf apps. It
+// says so in the sign-in payload ("Source": "silo"), which a real Audiobookshelf fills with how it was
+// installed (docker, debian, ...). Three calls behave differently there: a match ignores the provider
+// and ASIN it is given (Silo matches by the ASIN in the tags or the folder name), tags are not stored,
+// and the chapter search never finds anything. Silo's own API (another port) can scan a single folder.
+const siloUrl = () => trimUrl(cfg().siloUrl || '');
+
+/** 'silo' or 'abs'. A failed check is not remembered, so the next call asks again. */
+export async function absServerKind(url = cfg().url, key = cfg().apiKey) {
+  if (!url || !key) return 'abs';
+  return cached(`abs:kind:${trimUrl(url)}`, 10 * 60 * 1000, async () => {
+    const d = await fetchJson(`${trimUrl(url)}/api/authorize`, { method: 'POST', headers: headers(key) }, 10000);
+    return d?.Source === 'silo' ? 'silo' : 'abs';
+  });
+}
+
+/** Silo's own API answers on the address given for folder scans (with the same key). */
+export async function siloCheck(url, key = cfg().apiKey) {
+  const u = trimUrl(url);
+  if (!/^https?:\/\//.test(u)) throw new UserError('abs_invalid_url');
+  const d = await fetchJson(`${u}/api/v2/scan/capabilities`, { headers: headers(key) }, 10000)
+    .catch((e) => { throw new UserError(e.status === 401 || e.status === 403 ? 'abs_bad_key' : 'abs_unreachable', { url: u }); });
+  return !!d;
+}
+
 export async function absMatch(itemId, asin, provider) {
   const r = await fetch(`${cfg().url}/api/items/${itemId}/match`, {
     method: 'POST', headers: headers(), body: JSON.stringify({ provider, asin, overrideDefaults: true }),
@@ -243,6 +278,19 @@ export async function absAddTags(itemId, tags) {
 }
 
 // ---------- Chapters ----------
+const AUDNEXUS = 'https://api.audnex.us';
+/**
+ * Audible's chapters for an ASIN: through Audiobookshelf, which asks Audnexus. Silo has no chapter
+ * source, so with Silo Spokarr asks Audnexus itself, in the region the book was verified in.
+ */
+async function audibleChapters(asin, region) {
+  const q = `asin=${encodeURIComponent(asin)}&region=${encodeURIComponent(region)}`;
+  if (await absServerKind().catch(() => 'abs') === 'silo') {
+    return fetchJson(`${AUDNEXUS}/books/${encodeURIComponent(asin)}/chapters?region=${encodeURIComponent(region)}`, {}, 20000);
+  }
+  return fetchJson(`${cfg().url}/api/search/chapters?${q}`, { headers: headers() });
+}
+
 const looksLikeFileName = (t) => /\.(mp3|m4a|m4b|flac|ogg|opus)$/i.test(t) || /^(cd|disc|track|part)?[\s_-]*\d+[\s_-]/i.test(t);
 
 /**
@@ -279,7 +327,7 @@ export async function absImproveChapters(itemId, asin, region) {
     }
   }
   if (!chapters && asin) {
-    const d = await fetchJson(`${cfg().url}/api/search/chapters?asin=${encodeURIComponent(asin)}&region=${encodeURIComponent(region)}`, { headers: headers() }).catch(() => null);
+    const d = await audibleChapters(asin, region).catch(() => null);
     const audible = d?.chapters || [];
     const runtime = (d?.runtimeLengthMs || 0) / 1000;
     if (audible.length >= 2 && runtime && Math.abs(runtime - duration) / duration < 0.01) {
