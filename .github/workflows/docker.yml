@@ -19,6 +19,23 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # A version tag sets the version the app reports (package.json stays as it is in git).
+      # In a fork, tags must be the upstream version plus -kap.N (e.g. v0.16.0-kap.1), so they
+      # can never collide with an upstream release.
+      - name: Version from tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          TAG: ${{ github.ref_name }}
+          IS_FORK: ${{ github.event.repository.fork }}
+        run: |
+          version="${TAG#v}"
+          base="$(jq -r .version package.json)"
+          if [ "$IS_FORK" = "true" ] && ! printf '%s' "$version" | grep -Eq "^${base//./\\.}-kap\.[0-9]+$"; then
+            echo "::error::In this fork, tag as v${base}-kap.N (package.json is ${base}), not ${TAG}"
+            exit 1
+          fi
+          npm pkg set version="$version"
+
       - name: Check syntax
         run: npm run check
 
@@ -52,3 +69,28 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  # A version tag also gets a GitHub release, once its image is published.
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/spokarr:${TAG#v}"
+          line="Docker image: \`${image}\` (also \`:latest\`)"
+          if body="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body 2>/dev/null)"; then
+            # published by hand from the Releases page: keep it, add the image
+            case "$body" in *"$image"*) ;; *) gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes "${line}
+
+          ${body}" ;; esac
+          else
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
+              --title "Spokarr ${TAG#v}" --generate-notes --notes "$line"
+          fi
