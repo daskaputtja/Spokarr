@@ -5,7 +5,7 @@ import fss from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { flushLog } from './src/util.mjs';
-import { absEnabled, absLibraries, absStatus, absUsers } from './src/abs.mjs';
+import { absEnabled, absLibraries, absServerKind, absStatus, absUsers, siloCheck } from './src/abs.mjs';
 import { browseGenre, categoryIndex, contentLanguage, discoverRow, discoverRows, genreNames, LIST_SORTS, listBy, REGIONS, searchAudible, SORTS } from './src/audible.mjs';
 import { can, endSessionsOf, login, logout, publicUser, sessionUser, setupRequired, ssoLogin } from './src/auth.mjs';
 import { oidcEnabled, oidcFinish, oidcStart, testOidc } from './src/oidc.mjs';
@@ -132,6 +132,7 @@ function applySettings(body) {
       apiKey: keepKey(a.apiKey, s.abs.apiKey),
       libraryId: a.libraryId !== undefined ? String(a.libraryId) : s.abs.libraryId,
       libraryMount: a.libraryMount !== undefined ? String(a.libraryMount).trim() : s.abs.libraryMount,
+      siloUrl: a.siloUrl !== undefined ? trimUrl(a.siloUrl) : (s.abs.siloUrl || ''),
     };
   }
   const str = (v, old) => (v !== undefined ? String(v).trim() : old);
@@ -517,8 +518,12 @@ route('PUT', '/api/settings', ADMIN, async ({ body }) => {
 route('POST', '/api/settings/test/abs', ADMIN, async ({ body }) => {
   const url = trimUrl(body.url ?? state.settings.abs.url);
   const info = await absStatus(url);
-  const libraries = await absLibraries(url, keepKey(body.apiKey, state.settings.abs.apiKey));
-  return { version: info.version, libraries };
+  const key = keepKey(body.apiKey, state.settings.abs.apiKey);
+  const libraries = await absLibraries(url, key);
+  const kind = await absServerKind(url, key).catch(() => 'abs');
+  const siloUrl = trimUrl(body.siloUrl ?? state.settings.abs.siloUrl ?? '');
+  if (kind === 'silo' && siloUrl) await siloCheck(siloUrl, key);
+  return { version: info.version, libraries, kind };
 });
 route('POST', '/api/settings/test/sab', ADMIN, async ({ body }) => testSab({
   url: trimUrl(body.url ?? state.settings.sab.url),

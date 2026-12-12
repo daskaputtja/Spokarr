@@ -108,6 +108,8 @@ function settingsFromEnv() {
       apiKey: env.ABS_API_KEY || '',
       libraryId: env.ABS_LIBRARY_ID || '',
       libraryMount: env.ABS_LIBRARY_MOUNT || LIBRARY_DIR,
+      // Silo only: its own API, for scanning just the imported folder (optional)
+      siloUrl: trimUrl(env.SILO_URL),
     },
     sab: {
       enabled: !!env.SAB_URL || !env.NZBGET_URL,

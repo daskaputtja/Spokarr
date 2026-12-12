@@ -194,7 +194,8 @@ function abs() {
       ${field(t('settings.absPublicUrl'), text('publicUrl', a.publicUrl, 'type="url" placeholder="https://abs.example.com"'), t('settings.absPublicUrlHint'))}
       ${field(t('settings.apiKey'), keyInput('apiKey', a.hasApiKey), t('settings.absKeyHint'))}
       ${field(t('settings.library'), `<select name="libraryId"><option value="">–</option>${libs.filter((l) => l.mediaType === 'book').map((l) => `<option value="${esc(l.id)}" ${l.id === a.libraryId ? 'selected' : ''}>${esc(l.name)}${l.folders?.length ? ' – ' + esc(l.folders.join(', ')) : ''}</option>`).join('')}</select>`, t('settings.libraryHint'))}
-      ${field(t('settings.libraryMount'), text('libraryMount', a.libraryMount, 'placeholder="/audiobooks"'), t('settings.libraryMountHint', { dir: data.libraryDir }))}`, '', 'audiobookshelf')}
+      ${field(t('settings.libraryMount'), text('libraryMount', a.libraryMount, 'placeholder="/audiobooks"'), t('settings.libraryMountHint', { dir: data.libraryDir }))}
+      ${field(t('settings.siloUrl'), text('siloUrl', a.siloUrl || '', 'type="url" placeholder="http://silo:8090"'), t('settings.siloUrlHint'))}`, '', 'audiobookshelf')}
     ${saveBar(`<button type="button" class="btn btn-ghost" id="test">${icon.plug}${esc(t('settings.test'))}</button>`)}
   </form>
   ${sso()}`;
@@ -261,7 +262,7 @@ function bindAbs() {
 }
 function bindAbsForm() {
   const f = document.getElementById('f');
-  const values = () => ({ url: f.url.value, publicUrl: f.publicUrl.value, apiKey: secretValue(f.apiKey), libraryId: f.libraryId.value, libraryMount: f.libraryMount.value });
+  const values = () => ({ url: f.url.value, publicUrl: f.publicUrl.value, apiKey: secretValue(f.apiKey), libraryId: f.libraryId.value, libraryMount: f.libraryMount.value, siloUrl: f.siloUrl.value });
   f.querySelector('#test').addEventListener('click', (e) => busy(e.currentTarget, async () => {
     try {
       const r = await post('/api/settings/test/abs', values());
@@ -275,7 +276,7 @@ function bindAbsForm() {
       old.parentNode.replaceChild(fresh.querySelector('#f'), old);
       bindAbsForm();
       document.getElementById('f').apiKey.value = keep.apiKey || '';
-      showTest(true, `${t('settings.testOk')} · Audiobookshelf ${r.version}`);
+      showTest(true, `${t('settings.testOk')} · ${r.kind === 'silo' ? t('settings.silo') : `Audiobookshelf ${r.version}`}`);
     } catch (err) { showTest(false, errText(err)); }
   }));
   f.addEventListener('submit', (e) => {
