@@ -32,7 +32,7 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 
-VERSION = "1.0"
+VERSION = "1.1"
 UA = f"metadata-probe/{VERSION} (personal read-only research)"
 HOSTS = {
     "us": "api.audible.com", "uk": "api.audible.co.uk", "ca": "api.audible.ca",
@@ -121,10 +121,47 @@ def name_in(want, names):
     return False
 
 
-def title_match(want, title, subtitle=""):
-    w = set(norm(want).split())
-    have = set(norm(f"{title} {subtitle}").split())
-    return bool(w) and len(w & have) / len(w) >= 0.75
+ARTICLE = re.compile(r"^(the|a|an) ")
+BOOK_SUFFIX = re.compile(r"\s*[,(:-]?\s*\b(book|volume|vol|part)\s+\d+(\.\d+)?\)?\s*$", re.I)
+BUNDLE = re.compile(r"\b(albums|collection|box ?set|omnibus|anthology|books? \d+\s*(-|to|and|&)\s*\d+)\b", re.I)
+
+
+def tnorm(s):
+    """Normalised title: no trailing "Book 1", no leading article, no punctuation."""
+    s = BOOK_SUFFIX.sub("", str(s or "")).strip()
+    return ARTICLE.sub("", norm(s))
+
+
+def title_kind(want, title, subtitle="", series=()):
+    """How a product title matches the wanted title: 'exact', 'variant' or None.
+
+    exact:   same normalised title, e.g. "The Hitchhiker's Guide..." = "Hitchhiker's Guide...",
+             "...Sorcerer's Stone, Book 1" = "...Sorcerer's Stone"
+    variant: the wanted title split at a colon ("Mistborn: The Final Empire") where one half is the
+             title and the other half is in the subtitle or a series name, or the product title with
+             an edition label after a colon ("World War Z: The Complete Edition")
+    A different book in the same series ("Dune Messiah" for "Dune") is never a match, and bundles
+    ("...: The Original Albums") are never a match unless the wanted title names one.
+    """
+    w, t = tnorm(want), tnorm(title)
+    if not w or not t:
+        return None
+    if BUNDLE.search(title or "") and not BUNDLE.search(want or ""):
+        return None
+    if w == t:
+        return "exact"
+    context = norm(" ".join([subtitle or ""] + [s.get("title", "") for s in series or []]))
+    if ":" in want:
+        a, b = (tnorm(x) for x in want.split(":", 1))
+        if (t == b and a and a in context) or (t == a and b and b in context):
+            return "variant"
+    if ":" in (title or "") and tnorm(title.split(":", 1)[0]) == w:
+        return "variant"
+    return None
+
+
+def title_match(want, title, subtitle="", series=()):
+    return title_kind(want, title, subtitle, series) is not None
 
 
 def yes(v):
@@ -153,13 +190,20 @@ def product_view(p):
 
 
 def looks_dramatised(v):
+    """Audible flags radio dramatisations as unabridged. What works: a "Full Cast" credit, the
+    original_recording format, or the words in the title. A large cast alone does not (Lincoln in the
+    Bardo has 166 readers and is a plain reading)."""
     text = " ".join([v["title"], v["subtitle"], v["publisher"]])
-    return bool(DRAMA.search(text)) or len(v["narrators"]) >= 8
+    full_cast = any(norm(n) == "full cast" for n in v["narrators"])
+    return bool(DRAMA.search(text)) or full_cast or v["format_type"] == "original_recording"
 
 
 def is_target(case, v):
     """Does this Audible product match the recording the case describes?"""
-    if not title_match(case["title"], v["title"], v["subtitle"]):
+    if not title_match(case["title"], v["title"], v["subtitle"], v["series"]):
+        return False
+    # wrong-book guard: with a series position given, the product must carry it
+    if case["expect_series"] and not series_ok(case, v):
         return False
     if case["author"] and not any(name_in(a.strip(), v["authors"]) for a in case["author"].split(";")):
         return False
@@ -177,13 +221,22 @@ def is_target(case, v):
     return True
 
 
+def same_seq(have, want):
+    """Series positions compared as numbers: "1" = "1.0", but "1.5" is not "1" and "Book 2" is "2"."""
+    def num(x):
+        m = re.search(r"\d+(\.\d+)?", str(x or ""))
+        return float(m.group()) if m else None
+    a, b = num(have), num(want)
+    return a is not None and a == b
+
+
 def series_ok(case, v):
     want = case["expect_series"].strip()
     if not want:
         return None
     seq = case["expect_seq"].strip()
     for s in v["series"]:
-        if norm(want) in norm(s["title"]) and (not seq or s["seq"].split(".")[0] == seq or s["seq"] == seq):
+        if norm(want) in norm(s["title"]) and (not seq or same_seq(s["seq"], seq)):
             return True
     return False
 
@@ -278,10 +331,10 @@ def run_case(case, raw_dir):
         with open(os.path.join(raw_dir, f"audible-{case['id']}-{region}.json"), "w", encoding="utf-8") as f:
             json.dump(prods, f, indent=1)
         # how many results are "the same book" (title + author) - the ambiguity a matcher has to resolve
-        same_book = [p for p in prods if title_match(case["title"], p["title"], p["subtitle"])
+        same_book = [p for p in prods if title_match(case["title"], p["title"], p["subtitle"], p["series"])
                      and any(name_in(a.strip(), p["authors"]) for a in case["author"].split(";"))]
         r["same_book_results"] = len(same_book)
-        r["same_book_editions"] = [{"asin": p["asin"], "narrators": p["narrators"][:4], "min": p["minutes"],
+        r["same_book_editions"] = [{"asin": p["asin"], "title": p["title"], "narrators": p["narrators"][:4], "min": p["minutes"],
                                     "format": p["format_type"]} for p in same_book[:8]]
         rank = next((i + 1 for i, p in enumerate(prods) if is_target(case, p)), None)
         r["target_rank"] = rank
@@ -290,6 +343,7 @@ def run_case(case, raw_dir):
         if rank:
             t = prods[rank - 1]
             r["target"] = t
+            r["title_match"] = title_kind(case["title"], t["title"], t["subtitle"], t["series"])
             r["series_ok"] = series_ok(case, t)
             r["dramatised_flag"] = looks_dramatised(t)
             nx = audnexus(t["asin"], region)
@@ -301,7 +355,7 @@ def run_case(case, raw_dir):
             if case["known_runtime_min"].strip():
                 r["known_runtime_delta_pct"] = pct(t["minutes"], float(case["known_runtime_min"]))
         res["regions"][region] = r
-        mark = f"rank {rank}" if rank else "NOT FOUND"
+        mark = f"rank {rank}: {prods[rank - 1]['title']}" if rank else "NOT FOUND"
         print(f"  {case['id']:<16} {region}: {status} {len(prods):>2} results, target {mark}", flush=True)
     regs = [v for v in res["regions"].values() if v.get("target")]
     if len(regs) > 1:
@@ -393,19 +447,19 @@ def write_report(path, meta, results, stats, dc, burst_res):
     for k, v in dc.items():
         L.append(f"- {k}: HTTP {v['status']} in {v['ms']} ms")
     L.append("\n## Per lookup\n")
-    L.append("| case | region | results | same-book | target rank | top1 ok | ASIN | min | format | series ok | dramatised? | Audnexus delta % | chapters delta % | ABDB | known delta % |")
-    L.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+    L.append("| case | region | results | same-book | target rank | top1 ok | matched title | match | ASIN | min | format | series ok | dramatised? | Audnexus delta % | chapters delta % | ABDB | known delta % |")
+    L.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
     for c, reg, r in rows:
         t = r.get("target") or {}
         L.append("| " + " | ".join(map(fmt, [
             c["id"], reg, r["results"], r["same_book_results"], r["target_rank"], r["top1_is_target"],
-            t.get("asin"), t.get("minutes"), t.get("format_type"), r.get("series_ok"), r.get("dramatised_flag"),
+            (t.get("title") or "-").replace("|", "/"), r.get("title_match"), t.get("asin"), t.get("minutes"), t.get("format_type"), r.get("series_ok"), r.get("dramatised_flag"),
             r.get("audnexus_runtime_delta_pct"), r.get("chapters_runtime_delta_pct"),
             (r.get("audiobookdb") or {}).get("status"), r.get("known_runtime_delta_pct")])) + " |")
     L.append("\n## Not found or ambiguous\n")
     for c, reg, r in rows:
         if not r["target_rank"] or not r["top_same_book_is_target"]:
-            eds = "; ".join(f"{e['asin']} {', '.join(e['narrators'][:2])} {e['min']}m {e['format']}" for e in r["same_book_editions"])
+            eds = "; ".join(f"{e['asin']} {e.get('title', '')} / {', '.join(e['narrators'][:2])} {e['min']}m {e['format']}" for e in r["same_book_editions"])
             L.append(f"- **{c['id']} ({reg})**: rank {fmt(r['target_rank'])}. Same-book results: {eds or 'none'}")
     L.append("\n## Endpoints\n")
     L.append("| host | requests | retries | statuses | median ms | p95 ms |")
