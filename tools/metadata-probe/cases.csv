@@ -1,0 +1,23 @@
+id,title,author,regions,expect_narrators,expect_abridged,expect_dramatised,expect_series,expect_seq,known_runtime_min,known_asin,note
+hp1-us,Harry Potter and the Sorcerer's Stone,J.K. Rowling,us,Jim Dale,no,no,Harry Potter,1,,,US title and narrator
+hp1-uk,Harry Potter and the Philosopher's Stone,J.K. Rowling,uk,Stephen Fry,no,no,Harry Potter,1,,,UK title and narrator for the same book
+phm,Project Hail Mary,Andy Weir,us;uk,Ray Porter,no,no,,,,,Baseline: one obvious recording; compares US vs UK ASIN
+martian-bray,The Martian,Andy Weir,us,R. C. Bray,no,no,,,,,Two narrations of one book (1 of 2)
+martian-wheaton,The Martian,Andy Weir,us,Wil Wheaton,no,no,,,,,Two narrations of one book (2 of 2); lower confidence this is still listed
+hhgttg-fry,The Hitchhiker's Guide to the Galaxy,Douglas Adams,uk,Stephen Fry,no,no,,,,,Unabridged reading alongside radio dramatisations
+hhgttg-radio,The Hitchhiker's Guide to the Galaxy,Douglas Adams,uk,,,yes,,,,,Any dramatised (BBC radio) version
+good-omens,Good Omens,Terry Pratchett,uk,Martin Jarvis,no,no,,,,,Two authors; reading vs dramatisation
+hobbit,The Hobbit,J.R.R. Tolkien,uk;us,Andy Serkis,no,no,,,,,Many editions; newer reading
+dune,Dune,Frank Herbert,us,Scott Brick;Simon Vance,no,no,Dune,1,,,Multi-narrator cast
+wok,The Way of Kings,Brandon Sanderson,us,Michael Kramer;Kate Reading,no,no,Stormlight Archive,1,,,Two narrators; long runtime; series
+bardo,Lincoln in the Bardo,George Saunders,us,Nick Offerman;David Sedaris,no,no,,,,,166-voice cast
+wwz-full,World War Z: The Complete Edition,Max Brooks,us,Alan Alda;Mark Hamill,no,no,,,,,Full cast unabridged edition
+wwz-abridged,World War Z,Max Brooks,us,,yes,no,,,,,Abridged edition must not be confused with the complete one
+guards-nighy,Guards! Guards!,Terry Pratchett,uk,Bill Nighy,no,no,Discworld,8,,,Newer Discworld reading; messy series numbering
+guards-planer,Guards! Guards!,Terry Pratchett,uk,Nigel Planer,no,no,Discworld,8,,,Older reading of the same book
+sapiens,Sapiens,Yuval Noah Harari,uk;us,Derek Perkins,no,no,,,,,Non-fiction baseline
+red-rising,Red Rising,Pierce Brown,us,Tim Gerard Reynolds,no,no,Red Rising,1,,,Series name check
+dcc,Dungeon Crawler Carl,Matt Dinniman,us,Jeff Hays,no,no,Dungeon Crawler Carl,1,,,Soundbooth edition; series
+mistborn,Mistborn: The Final Empire,Brandon Sanderson,us,Michael Kramer,no,no,Mistborn,1,,,Subtitle-style title; series
+sandman,The Sandman,Neil Gaiman,uk;us,James McAvoy,no,yes,,,,,Audible Original full-cast dramatisation
+becoming,Becoming,Michelle Obama,us,Michelle Obama,no,no,,,,,Author-narrated; very common title word
