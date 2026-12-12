@@ -16,7 +16,7 @@ const TEXT = {
     new_book: ['New book', 'New from {name}: “{title}” (followed by {follower}).'],
     test: ['Spokarr test', 'Notifications are working.'],
     requestedBy: 'Requested by', narrator: 'Narrator', open: 'Open in Spokarr',
-    reasons: { not_found: 'no matching release found', download_failed: 'download failed', import_failed: 'import failed' },
+    reasons: { not_found: 'no matching release found', download_failed: 'download failed', import_failed: 'import failed', held_for_review: 'downloaded, but held for review – it could not be verified' },
   },
   de: {
     pending: ['Neue Anfrage', '{user} hat «{title}» angefragt. Die Anfrage wartet auf Freigabe.'],
@@ -28,7 +28,7 @@ const TEXT = {
     new_book: ['Neues Buch', 'Neu von {name}: «{title}» (gefolgt von {follower}).'],
     test: ['Spokarr-Test', 'Benachrichtigungen funktionieren.'],
     requestedBy: 'Angefragt von', narrator: 'Sprecher', open: 'In Spokarr öffnen',
-    reasons: { not_found: 'kein passendes Release gefunden', download_failed: 'Download fehlgeschlagen', import_failed: 'Einsortieren fehlgeschlagen' },
+    reasons: { not_found: 'kein passendes Release gefunden', download_failed: 'Download fehlgeschlagen', import_failed: 'Einsortieren fehlgeschlagen', held_for_review: 'geladen, aber zur Prüfung zurückgehalten – nicht bestätigt' },
   },
 };
 const COLORS = { pending: 0xf59e0b, approved: 0x6366f1, available: 0x22c55e, declined: 0x64748b, failed: 0xef4444, stalled: 0xf97316, new_book: 0x0ea5e9, test: 0x8b5cf6 };

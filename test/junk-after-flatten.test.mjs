@@ -11,6 +11,8 @@ process.env.LIBRARY_DIR = path.join(dir, 'library');
 fs.mkdirSync(process.env.LIBRARY_DIR, { recursive: true });
 const { loadState, state } = await import('../src/store.mjs');
 await loadState();
+// stand-in files that no Audible running time would match: the verification gate has its own tests
+(await import('../src/store.mjs')).state.settings.general.verifyImports = false;
 after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 // a usenet job whose content sits in one extra folder, with its repair files

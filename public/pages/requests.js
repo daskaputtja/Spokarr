@@ -14,7 +14,7 @@ const running = []; // the buttons (as selectors) whose click is still at work
 export const stopRequests = () => clearTimeout(timer);
 
 // Order of the list; the filter above decides which requests are shown, this decides their order.
-const STATUS_ORDER = ['pending', 'downloading', 'processing', 'available', 'not_found', 'failed', 'declined'];
+const STATUS_ORDER = ['review', 'pending', 'downloading', 'processing', 'available', 'not_found', 'failed', 'declined'];
 const ORDERS = {
   new: (a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')),
   old: (a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')),
@@ -26,6 +26,7 @@ const ORDERS = {
 const FILTERS = {
   all: () => true,
   pending: (r) => r.status === 'pending',
+  review: (r) => r.status === 'review',
   active: (r) => ['downloading', 'processing'].includes(r.status) && !r.stalled,
   available: (r) => r.status === 'available',
   problems: (r) => ['not_found', 'failed', 'declined'].includes(r.status) || r.stalled,
@@ -52,7 +53,7 @@ export async function pageRequests(quiet = false, poll = false) {
   }
   if (location.hash !== '#/requests') return;
   if (manager) globalThis.dispatchEvent?.(new CustomEvent('spokarr:pending', { detail: list.filter(FILTERS.pending).length }));
-  const keys = manager ? Object.keys(FILTERS) : ['all', 'pending', 'active', 'available', 'problems'];
+  const keys = manager ? Object.keys(FILTERS) : ['all', 'pending', 'review', 'active', 'available', 'problems'];
   const count = (k) => list.filter(FILTERS[k]).length;
   const shown = list.filter(FILTERS[filter]).sort(ORDERS[order] || ORDERS.new);
   const html = `
@@ -104,9 +105,26 @@ function draw(v, html) {
       toast(ok ? t('toast.approved') : (msgText(r.message) || t('toast.noMatch')), ok ? 'ok' : 'err');
     } catch (e) { toast(errText(e), 'err'); }
   }))));
+  v.querySelectorAll('[data-review]').forEach((b) => b.addEventListener('click', async () => {
+    const what = b.dataset.review;
+    if (what !== 'recheck' && !(await confirmDialog(t(`review.${what}Confirm`)))) return;
+    busy(b, () => act(`[data-review="${what}"][data-id="${b.dataset.id}"]`, async () => {
+      try {
+        const r = await post(`/api/requests/${b.dataset.id}/review/${what}`);
+        toast(r.status === 'review' ? reviewText(r.verify) : t(`review.${what}Done`), r.status === 'review' ? 'err' : 'ok');
+      } catch (e) { toast(errText(e), 'err'); }
+    }));
+  }));
   v.querySelectorAll('[data-decline]').forEach((b) => b.addEventListener('click', () => busy(b, () => act(`[data-decline="${b.dataset.decline}"]`, async () => {
     try { await post(`/api/requests/${b.dataset.decline}/decline`); toast(t('toast.declined')); } catch (e) { toast(errText(e), 'err'); }
   }))));
+}
+
+/** Why a download is held, in words: each reason, and the running times when they were measured. */
+function reviewText(v) {
+  const parts = (v.reasons || []).map((x) => t('review.reason.' + x.code, x));
+  if (v.expectedMin && v.measuredMin) parts.push(t('review.runtime', { measured: v.measuredMin, expected: v.expectedMin, diff: v.diffPct }));
+  return parts.join(' · ');
 }
 
 function item(r, manager) {
@@ -115,6 +133,11 @@ function item(r, manager) {
   if (manager && r.status === 'pending') {
     actions.push(`<button class="btn btn-sm btn-green" data-approve="${r.id}">${icon.check}${esc(t('book.approve'))}</button>`);
     actions.push(`<button class="btn btn-sm btn-ghost" data-decline="${r.id}">${icon.x}${esc(t('book.decline'))}</button>`);
+  }
+  if (manager && r.status === 'review') {
+    actions.push(`<button class="btn btn-sm btn-green" data-review="approve" data-id="${r.id}">${icon.check}${esc(t('review.approve'))}</button>`);
+    actions.push(`<button class="btn btn-sm btn-ghost" data-review="recheck" data-id="${r.id}">${icon.refresh}${esc(t('review.recheck'))}</button>`);
+    actions.push(`<button class="btn btn-sm btn-ghost" data-review="reject" data-id="${r.id}">${icon.x}${esc(t('review.reject'))}</button>`);
   }
   if (manager && (['not_found', 'failed'].includes(r.status) || r.stalled)) {
     actions.push(`<button class="btn btn-sm btn-ghost" data-approve="${r.id}">${icon.refresh}${esc(t('req.retry'))}</button>`);
@@ -134,6 +157,7 @@ function item(r, manager) {
           ${r.message ? `<span>${esc(msgText(r.message))}</span>` : ''}
           ${r.nextSearch && r.message?.code !== 'not_released' ? `<span>${esc(t('req.nextSearch', { t: when(r.nextSearch) }))}</span>` : ''}
           ${r.source ? `<span>${esc(t('req.source.' + r.source))}</span>` : ''}
+          ${r.status === 'review' && r.verify ? `<span class="review-why">${esc(reviewText(r.verify))}</span>` : ''}
           ${r.release && manager ? `<span class="rel-name">${esc(r.release.title)}${r.release.size ? ` · ${size(r.release.size)}` : ''}</span>` : ''}
         </div>
       </div>

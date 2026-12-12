@@ -44,6 +44,8 @@ globalThis.fetch = async (u, o = {}) => {
 };
 const { loadState, state } = await import('../src/store.mjs');
 await loadState();
+// stand-in files that no Audible running time would match: the verification gate has its own tests
+(await import('../src/store.mjs')).state.settings.general.verifyImports = false;
 const { requestWithRelease, poll, linking } = await import('../src/requests.mjs');
 const admin = { id: 'u1', username: 'admin', role: 'admin', permissions: {} };
 state.users.push(admin);

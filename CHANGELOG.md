@@ -3,6 +3,26 @@
 All notable changes to Spokarr. The format follows [Keep a Changelog](https://keepachangelog.com/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- **Verification before import.** A finished download goes into the library only once it has shown that it
+  is the recording that was requested: the ASIN in the store it was requested from is still listed, its
+  title, series position and narrators are unchanged, it is not a dramatisation or an abridged edition
+  unless that was asked for, the release name does not point to another book, and the running time of
+  the files is within 1 % of Audible's (a setting). Spokarr reads the running time from the files itself
+  (M4B/M4A, MP3, FLAC, Ogg/Opus, WAV). Anything else is held under **Needs review**, in the download
+  folder and outside the library, with the reasons; it can be imported anyway, checked again or turned
+  down (its files are deleted and that release is not picked automatically again). On by default under
+  Settings → General → Verification before import. Books imported by Chaptarr itself are not covered.
+
+### Fixed
+- **Another book of a series was picked for a request.** For *Dune*, releases of *Dune Messiah* and
+  *Children of Dune* scored as high as *Dune* itself and could be downloaded automatically; *Golden Son*
+  came within 5 points of *Red Rising*. A release now has to name the title on its own, not as part of a
+  longer one, a series number in the release name has to be the book's own position (in any of its
+  series), and bundles (“Books 1-3”, box sets, omnibus editions) are never picked for a single book.
+
 ## [0.16.0] – 2026-12-08
 
 ### Changed

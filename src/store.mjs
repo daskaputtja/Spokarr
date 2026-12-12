@@ -88,6 +88,13 @@ function settingsFromEnv() {
       stallHours: 6,
       updateCheck: env.UPDATE_CHECK !== 'false',
       requireAuthor: false,
+      // Verification before import: a finished download only goes into the library once its running time
+      // matches Audible's for the requested ASIN (within verifyTolerance %) and nothing points to another
+      // book or recording. Anything else waits under "Needs review" and never reaches the library.
+      verifyImports: true,
+      verifyTolerance: 1,
+      // also hold downloads whose files and release name do not name any of the book's narrators
+      verifyNarrator: false,
       // search approved requests without a good release again every n hours (0 = off)
       retryHours: env.RETRY_HOURS !== undefined && env.RETRY_HOURS !== '' ? Number(env.RETRY_HOURS) : 12,
     },

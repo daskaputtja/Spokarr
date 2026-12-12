@@ -19,7 +19,7 @@ export const REGIONS = {
 };
 export const region = () => REGIONS[state.settings.general.region] || REGIONS.us;
 export const contentLanguage = () => state.settings.general.contentLanguage || region().lang;
-const base = () => `https://${region().host}/1.0/catalog/products`;
+const base = (code) => `https://${(REGIONS[code] || region()).host}/1.0/catalog/products`;
 
 const RG = 'contributors,media,product_attrs,product_desc,product_extended_attrs,series,rating,category_ladders';
 const BOOK_TYPES = new Set(['SinglePartBook', 'MultiPartBook']);
@@ -91,6 +91,8 @@ export function mapProduct(p) {
     narrators: (p.narrators || []).map((a) => a.name),
     minutes: p.runtime_length_min || 0,
     abridged: p.format_type === 'abridged',
+    // unabridged, abridged, original_recording (a dramatisation: Audible calls those unabridged as well)
+    format: p.format_type || '',
     release: p.release_date || p.issue_date || '',
     series: (p.series || []).map((s) => ({ title: s.title, seq: s.sequence || '' })),
     cover: p.product_images?.['1024'] || p.product_images?.['500'] || '',
@@ -347,9 +349,10 @@ export async function browseGenre(genre, { q = '', sort = 'popular', limit = 150
   });
 }
 
-export async function getBook(asin) {
-  return cached(`book:${state.settings.general.region}:${asin}`, 6 * 3600e3, async () => {
-    const u = new URL(`${base()}/${encodeURIComponent(asin)}`);
+/** One product. `code` is the store to ask (default: the configured region): an ASIN belongs to one store. */
+export async function getBook(asin, code = state.settings.general.region) {
+  return cached(`book:${code}:${asin}`, 6 * 3600e3, async () => {
+    const u = new URL(`${base(code)}/${encodeURIComponent(asin)}`);
     u.searchParams.set('response_groups', RG);
     u.searchParams.set('image_sizes', '500,1024');
     const d = await audibleFetch(u, { headers: { Accept: 'application/json' } }).catch((e) => {

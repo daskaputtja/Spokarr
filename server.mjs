@@ -11,7 +11,7 @@ import { can, endSessionsOf, login, logout, publicUser, sessionUser, setupRequir
 import { oidcEnabled, oidcFinish, oidcStart, testOidc } from './src/oidc.mjs';
 import { findReleases, testIndexer, testProwlarr } from './src/indexers.mjs';
 import {
-  ACTIVE, approveRequest, bookFor, createManualRequest, createRequest, searchManual, declineRequest, poll, publicRequest, requestWithRelease, statusResolver,
+  ACTIVE, approveHeld, approveRequest, recheckHeld, rejectHeld, bookFor, createManualRequest, createRequest, searchManual, declineRequest, poll, publicRequest, requestWithRelease, statusResolver,
 } from './src/requests.mjs';
 import { EVENTS, testNotify } from './src/notify.mjs';
 import { testQbit } from './src/qbit.mjs';
@@ -101,6 +101,9 @@ function applySettings(body) {
     if (g.notifyLanguage !== undefined) s.general.notifyLanguage = g.notifyLanguage === 'de' ? 'de' : 'en';
     if (g.updateCheck !== undefined) s.general.updateCheck = bool(g.updateCheck);
     if (g.requireAuthor !== undefined) s.general.requireAuthor = bool(g.requireAuthor);
+    if (g.verifyImports !== undefined) s.general.verifyImports = bool(g.verifyImports);
+    if (g.verifyTolerance !== undefined) s.general.verifyTolerance = Math.min(10, Math.max(0.1, Number(g.verifyTolerance) || 1));
+    if (g.verifyNarrator !== undefined) s.general.verifyNarrator = bool(g.verifyNarrator);
     if (g.retryHours !== undefined) s.general.retryHours = Math.min(720, Math.max(0, Math.round(Number(g.retryHours)) || 0));
     if (g.stallHours !== undefined) s.general.stallHours = Math.min(168, Math.max(1, Number(g.stallHours) || 6));
   }
@@ -428,6 +431,10 @@ route('POST', '/api/requests', USER, async ({ user, body }) => {
 route('POST', '/api/requests/manual/search', USER, ({ user, body }) => searchManual(user, body));
 route('POST', '/api/requests/manual', USER, async ({ user, body }) => publicRequest(await createManualRequest(user, body)));
 route('POST', /^\/api\/requests\/([a-z0-9]+)\/approve$/, MANAGER, async ({ m, user, body }) => publicRequest(await approveRequest(user, m[1], body.guid)));
+// a download held by the verification gate: let it into the library, check it again, or turn it down
+route('POST', /^\/api\/requests\/([a-z0-9]+)\/review\/approve$/, MANAGER, async ({ m, user }) => publicRequest(await approveHeld(user, m[1])));
+route('POST', /^\/api\/requests\/([a-z0-9]+)\/review\/recheck$/, MANAGER, async ({ m, user }) => publicRequest(await recheckHeld(user, m[1])));
+route('POST', /^\/api\/requests\/([a-z0-9]+)\/review\/reject$/, MANAGER, async ({ m, user }) => publicRequest(await rejectHeld(user, m[1])));
 route('POST', /^\/api\/requests\/([a-z0-9]+)\/decline$/, MANAGER, async ({ m, user }) => publicRequest(await declineRequest(user, m[1])));
 route('DELETE', /^\/api\/requests\/([a-z0-9]+)$/, USER, async ({ m, user }) => {
   const r = state.requests.find((x) => x.id === m[1]);

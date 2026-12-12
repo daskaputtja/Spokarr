@@ -28,7 +28,7 @@ const val = (v) => ({ value: v });
 const chk = (c) => ({ checked: c });
 const form = (fields) => el({
   region: val('de'), contentLanguage: val(''), tagRequester: chk(true), appUrl: val(''), stallHours: val('6'), retryHours: val('12'),
-  updateCheck: chk(true), requireAuthor: chk(false), discoverGenres: val(''), hiddenGenres: val(''), genreSort: val('popular'), rowItems: val('20'),
+  updateCheck: chk(true), requireAuthor: chk(false), verifyImports: chk(true), verifyNarrator: chk(false), verifyTolerance: val('1'), discoverGenres: val(''), hiddenGenres: val(''), genreSort: val('popular'), rowItems: val('20'),
   request: chk(true), autoApprove: chk(false), manageRequests: chk(false), ...fields,
 });
 let stored;

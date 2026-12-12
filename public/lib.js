@@ -31,7 +31,7 @@ export const icon = {
   plug: '<svg viewBox="0 0 24 24"><path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0V8Zm6 9v4"/></svg>',
   logout: '<svg viewBox="0 0 24 24"><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/></svg>',
 };
-export const STATUS_ICON = { available: icon.check, pending: icon.clock, downloading: icon.down, processing: icon.clock, not_found: icon.warn, failed: icon.warn, declined: icon.x };
+export const STATUS_ICON = { available: icon.check, pending: icon.clock, downloading: icon.down, processing: icon.clock, review: icon.warn, not_found: icon.warn, failed: icon.warn, declined: icon.x };
 
 export class ApiError extends Error { constructor(code, params, status) { super(code); this.code = code; this.params = params || {}; this.status = status; } }
 export async function api(path, opts = {}) {
