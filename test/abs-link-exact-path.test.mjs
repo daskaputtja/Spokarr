@@ -32,6 +32,8 @@ globalThis.fetch = async (url, opts = {}) => {
 };
 const { loadState, state } = await import('../src/store.mjs');
 await loadState();
+// stand-in files that no Audible running time would match: the verification gate has its own tests
+(await import('../src/store.mjs')).state.settings.general.verifyImports = false;
 Object.assign(state.settings.sab, { enabled: true, url: 'http://sab.test', apiKey: 'k' });
 Object.assign(state.settings.abs, { url: 'http://abs.test', apiKey: 'k', libraryId: 'lib1', libraryMount: '/audiobooks' });
 state.users.push({ id: 'u1', username: 'bob', role: 'user', permissions: {} });

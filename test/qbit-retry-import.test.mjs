@@ -30,6 +30,8 @@ globalThis.fetch = async (url, o = {}) => {
 };
 const { loadState, state } = await import('../src/store.mjs');
 await loadState();
+// stand-in files that no Audible running time would match: the verification gate has its own tests
+(await import('../src/store.mjs')).state.settings.general.verifyImports = false;
 Object.assign(state.settings.qbit, { enabled: true, url: 'http://qbit.test' });
 Object.assign(state.settings.prowlarr, { enabled: true, url: 'http://px.test', apiKey: 'k' });
 state.settings.abs.url = '';

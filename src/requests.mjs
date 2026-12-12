@@ -8,11 +8,14 @@ import { findReleases, searchesChaptarr } from './indexers.mjs';
 import { CLIENT_NAMES, clientStatus, removeClientDownload, startClientDownload } from './downloads.mjs';
 import { chaptarrEnabled, chaptarrGrab, chaptarrSearchAgain, sendToChaptarr } from './chaptarr.mjs';
 import { libraryTitle } from './util.mjs';
+import { verifyDownload, verifySettings } from './verify.mjs';
+import { EventEmitter } from 'node:events';
 import { notify } from './notify.mjs';
 import { LIBRARY_DIR, save, state } from './store.mjs';
 import { cleanTitle, firstAuthor, fitBytes, log, logWarn, norm, randomId, realAuthors, safeName, uncache, UserError } from './util.mjs';
 
 // States: pending → (approved) searching → downloading → processing → available
+//         processing → review (held by the verification gate) → available | failed
 //         declined | not_found | failed
 export const ACTIVE = ['downloading', 'processing'];
 const msg = (code, params = {}) => ({ code, params });
@@ -27,6 +30,10 @@ export function publicRequest(r) {
     release: r.release ? { title: r.release.title, size: r.release.size, indexer: r.release.indexer, protocol: r.release.protocol || 'usenet' } : null,
     chosen: r.status === 'pending' && r.chosenGuid ? r.chosen || null : null,
     book: r.book, absId: r.absId || null,
+    // what the verification gate found: shown under "Needs review", and read by library connectors
+    verify: r.verify ? { ok: r.verify.ok, skipped: !!r.verify.skipped, reasons: r.verify.reasons || [], expectedMin: r.verify.expectedMin ?? null,
+      measuredMin: r.verify.measuredMin ?? null, diffPct: r.verify.diffPct ?? null, narrator: r.verify.narrator || null, region: r.verify.region || null,
+      checkedAt: r.verify.checkedAt || null, approvedBy: r.verify.approvedBy || null } : null,
     requestedBy: u ? { id: u.id, username: u.username } : null,
     decidedBy: a ? { id: a.id, username: a.username } : null,
   };
@@ -246,12 +253,14 @@ async function searchAndStart(req, guid) {
     }
   }
   const releases = await findReleases(req.book, req.searchTerm);
-  const rel = guid ? releases.find((r) => r.guid === guid) : releases.find((r) => r.ok);
+  // a release turned down in review is not picked again on its own (a person can still choose it)
+  const turnedDown = new Set(req.rejectedGuids || []);
+  const rel = guid ? releases.find((r) => r.guid === guid) : releases.find((r) => r.ok && !turnedDown.has(r.guid));
   const running = req.status === 'downloading' && req.download;
   // "Search again" on a stalled download has to try another release: sending the one that stalled again
   // only deletes what it already has and starts it over from 0 %
   if (running && !guid && rel && rel.guid === req.release?.guid) {
-    const other = releases.find((r) => r.ok && r.guid !== rel.guid);
+    const other = releases.find((r) => r.ok && r.guid !== rel.guid && !turnedDown.has(r.guid));
     if (!other) { req.message = msg('no_other_release'); return; }
     return searchAndStart(req, other.guid);
   }
@@ -401,7 +410,7 @@ async function submitRequest(user, asin, book, guid = null) {
   }
   // asking again for a declined, not found or failed book is a new request: today's date, nothing left over
   // from the old one (it was listed as months old and sorted far down under "newest first") (#122)
-  Object.assign(req, { book, manual: !!book.manual, requestedBy: user.id, decidedBy: null, createdAt: now, updatedAt: now, message: null, release: null, chosenGuid: guid,
+  Object.assign(req, { book, manual: !!book.manual, region: state.settings.general.region, requestedBy: user.id, decidedBy: null, createdAt: now, updatedAt: now, message: null, release: null, chosenGuid: guid,
     chosen: null, progress: 0, stalled: false, eta: '' });
   const auto = user.role === 'admin' || user.permissions.autoApprove;
   if (auto) {
@@ -525,6 +534,110 @@ export async function flattenSingleFolder(dest) {
     await fs.rm(inner, { recursive: true, force: true });
     log('Flattened folder', entries[0].name);
   }
+}
+
+/**
+ * Imported: the files are in the library now, so after a restart only the Audiobookshelf link is left to
+ * do. That waits for the scan, so it happens in the background, not in the poll (#287).
+ */
+async function importDone(req) {
+  req.status = 'available';
+  req.message = absEnabled() ? msg('not_scanned_yet') : null;
+  // retryUnlinked() counts its day from here
+  req.updatedAt = new Date().toISOString();
+  await save.requests();
+  if (req.verify?.ok) imports.emit('verified', { id: req.id, path: req.path, asin: req.asin, region: req.verify.region, minutes: req.verify.measuredMin, approvedBy: req.verify.approvedBy || null });
+  if (absEnabled()) {
+    freshLinks.add(req.id); // notified after its link attempt
+    linkRun ??= linkBooks().catch((e) => log('ABS link failed:', e.message)).finally(() => { linkRun = null; });
+  } else notify('available', req);
+}
+
+/**
+ * Library connectors listen here: 'verified' fires once a download that passed the gate, or that a person
+ * approved in review, is in the library ({ id, path, asin, region, minutes, approvedBy }).
+ */
+export const imports = new EventEmitter();
+
+/**
+ * Runs the verification gate on a finished download. Returns true when it is held for review: it stays in
+ * the download folder (outside the library, so no media server scans it) with the reasons on the request.
+ */
+async function heldForReview(req, storage, keep, check = verifyDownload) {
+  if (!verifySettings().enabled) { req.verify = { ok: null, skipped: true, checkedAt: new Date().toISOString() }; return false; }
+  const v = await check(req, storage);
+  req.verify = v;
+  if (v.ok) {
+    log('Verified', req.book.title, `– ${v.measuredMin} of ${v.expectedMin} min (${v.diffPct}%), narrator ${v.narrator}`);
+    return false;
+  }
+  const codes = v.reasons.map((r) => r.code).join(', ');
+  Object.assign(req, { status: 'review', held: { path: storage, keep }, progress: 100, message: msg('held_for_review', { reasons: codes }), updatedAt: new Date().toISOString() });
+  await save.requests();
+  logWarn('Held for review:', req.book.title, '–', JSON.stringify(v.reasons));
+  notify('failed', req, { reasonKey: 'held_for_review', detail: codes });
+  return true;
+}
+
+const heldRequest = (id) => {
+  const req = state.requests.find((r) => r.id === id);
+  if (!req) throw new UserError('not_found', {}, 404);
+  if (req.status !== 'review' || !req.held?.path) throw new UserError('not_in_review', {}, 409);
+  return req;
+};
+
+/** A person looked at a held download and lets it into the library as it is. */
+export async function approveHeld(admin, id) {
+  const req = heldRequest(id);
+  const { path: storage, keep } = req.held;
+  if (!fss.existsSync(storage)) throw new UserError('held_files_gone', {}, 409);
+  req.status = 'processing';
+  try {
+    await importDownload(req, storage, keep);
+  } catch (e) {
+    req.status = 'review';
+    await save.requests();
+    throw e;
+  }
+  delete req.held;
+  req.verify = { ...req.verify, approvedBy: admin.id, approvedAt: new Date().toISOString() };
+  log('Approved in review:', req.book.title, 'by', admin.username);
+  await importDone(req);
+  return req;
+}
+
+/** Runs the checks again (Audible was unreachable, the tolerance was changed): imported if they pass now. */
+export async function recheckHeld(admin, id, check = verifyDownload) {
+  const req = heldRequest(id);
+  const { path: storage, keep } = req.held;
+  const v = await check(req, storage);
+  req.verify = v;
+  if (!v.ok) {
+    req.message = msg('held_for_review', { reasons: v.reasons.map((r) => r.code).join(', ') });
+    req.updatedAt = new Date().toISOString();
+    await save.requests();
+    return req;
+  }
+  return approveHeld(admin, id).then((r) => { r.verify = { ...v, approvedBy: null }; return r; });
+}
+
+/**
+ * Turns a held download down: its files are deleted (a torrent is removed from its client with them), the
+ * release is not picked automatically again, and the request is "failed", so "Retry" searches for another.
+ */
+export async function rejectHeld(admin, id) {
+  const req = heldRequest(id);
+  const { path: storage, keep } = req.held;
+  // out of the client (a torrent with its files, a usenet job from the history), then the files themselves
+  await removeClientDownload(req.download).catch((e) => log('Removing rejected download failed:', e.message));
+  if (!keep) await removeSource(storage);
+  if (req.release?.guid) req.rejectedGuids = [...new Set([...(req.rejectedGuids || []), req.release.guid])].slice(-20);
+  const why = (req.verify?.reasons || []).map((r) => r.code).join(', ');
+  Object.assign(req, { status: 'failed', download: null, progress: 0, message: msg('rejected_in_review', { reasons: why }), updatedAt: new Date().toISOString() });
+  delete req.held;
+  log('Rejected in review:', req.book.title, 'by', admin.username, '–', req.release?.title || '');
+  await save.requests();
+  return req;
 }
 
 async function importDownload(req, storage, keepSource) {
@@ -858,18 +971,11 @@ export async function poll() {
         try {
           // Chaptarr imports on its own – the book is already in the library
           if (st.imported) req.path = st.path;
+          // the verification gate: a download that has not shown it is the requested recording waits
+          // for review where it is, outside the library
+          else if (await heldForReview(req, st.path, !!st.keep)) continue;
           else await importDownload(req, st.path, !!st.keep);
-          // the files are in the library now: after a restart only the Audiobookshelf link is left to do.
-          // That waits for the scan, so it happens in the background, not in this poll (#287)
-          req.status = 'available';
-          req.message = absEnabled() ? msg('not_scanned_yet') : null;
-          // retryUnlinked() counts its day from here
-          req.updatedAt = new Date().toISOString();
-          await save.requests();
-          if (absEnabled()) {
-            freshLinks.add(req.id); // notified after its link attempt
-            linkRun ??= linkBooks().catch((e) => log('ABS link failed:', e.message)).finally(() => { linkRun = null; });
-          } else notify('available', req);
+          await importDone(req);
         } catch (e) {
           req.status = 'failed';
           req.message = msg('import_failed', { error: e.message });

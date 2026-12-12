@@ -10,6 +10,8 @@ process.env.LIBRARY_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'spk-lib-'));
 const downloads = fs.mkdtempSync(path.join(os.tmpdir(), 'spk-dl-'));
 const { state, loadState } = await import('../src/store.mjs');
 await loadState();
+// stand-in files that no Audible running time would match: the verification gate has its own tests
+(await import('../src/store.mjs')).state.settings.general.verifyImports = false;
 const { poll, publicRequest } = await import('../src/requests.mjs');
 
 let slot = null;

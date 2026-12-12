@@ -12,6 +12,8 @@ process.env.DATA_DIR = path.join(dir, 'data');
 process.env.LIBRARY_DIR = library;
 const { loadState, state } = await import('../src/store.mjs');
 await loadState();
+// stand-in files that no Audible running time would match: the verification gate has its own tests
+(await import('../src/store.mjs')).state.settings.general.verifyImports = false;
 after(() => fs.rmSync(dir, { recursive: true, force: true }));
 const { fitBytes } = await import('../src/util.mjs');
 

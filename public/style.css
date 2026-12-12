@@ -123,6 +123,8 @@ img { display: block; }
 .b-processing { background: var(--accent-2); color: #fff; --dot: #a78bfa; }
 .b-not_found { background: var(--amber); color: #3a2300; --dot: var(--amber); }
 .b-failed { background: var(--red); color: #fff; --dot: var(--red); }
+.b-review { background: var(--amber); color: #3a2300; --dot: var(--amber); }
+.req .review-why { color: var(--amber); }
 .b-type { background: rgba(255,255,255,.1); color: #dfe4ef; }
 
 /* ---------- Detailseite ---------- */

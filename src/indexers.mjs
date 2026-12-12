@@ -2,6 +2,7 @@
 import { contentLanguage } from './audible.mjs';
 import { chaptarrEnabled, chaptarrReleases } from './chaptarr.mjs';
 import { clientFor } from './downloads.mjs';
+import { isBundle, seqNumber, titleInRelease, wrongSeriesNumber } from './match.mjs';
 import { volumeOf } from './util.mjs';
 import { state } from './store.mjs';
 import { cleanTitle, decodeXml, fetchJson, GERMAN_TRANSLIT, LATIN_FOLD, log, norm, trimUrl, UserError, WORD_SEP } from './util.mjs';
@@ -143,6 +144,8 @@ const LANG_TOKENS = {
 // Short codes count only in capitals ("22.11.63.Stephen.King.FR"): in lower case they are common words
 // ("de", "es", "it")
 const LANG_CODES = { german: ['DE'], english: ['EN'], french: ['FR'], italian: ['IT'], spanish: ['ES'], japanese: ['JP'], turkish: ['TR'], dutch: ['NL'], polish: ['PL'], russian: ['RU'], portuguese: ['PT'], swedish: ['SV'] };
+// Language words and codes say nothing about which book a release is
+const LANG_WORDS = [...Object.values(LANG_TOKENS).flat(), ...Object.values(LANG_CODES).flat().map((c) => c.toLowerCase())];
 // Typical words of an English release name ("11/22/63: A Novel (Unabridged) By Stephen King")
 const ENGLISH_WORDS = /\b(the|and|of|by|novel|unabridged|abridged|narrated)\b/;
 // Parts of a name that are not the surname ("Felix von Manteuffel", "Dick van Dyke")
@@ -193,8 +196,20 @@ export function scoreRelease(book, rel) {
   // The release names another volume of the series ("Book 1" for "Book 2", "Part 2 of 2" for "Part 1 of
   // 2"): the title words match all the same, because the number is the only difference
   const wantVol = volumeOf(book.title) ?? volumeOf(book.subtitle);
-  const relVol = wantVol == null ? null : volumeOf(rel.title);
-  if (relVol != null && relVol !== wantVol) { s -= 50; minus.push('wrong_volume'); }
+  const relVol = volumeOf(rel.title);
+  // Without a number in the title, the book's place in its series decides: "Golden Son (Red Rising 2)"
+  // is not "Red Rising", "Dungeon Crawler Carl 6" is not book 1. A book sits in several series at once
+  // (Stormlight Archive 1, Cosmere without a number): a "Book N" counts as wrong only if it is none of them.
+  const seqs = (book.series || []).map((x) => seqNumber(x.seq)).filter((x) => x != null);
+  const otherVolume = (wantVol != null ? relVol != null && relVol !== wantVol : relVol != null && seqs.length > 0 && !seqs.includes(relVol))
+    || wrongSeriesNumber(book, rel.title);
+  if (otherVolume) { s -= 50; minus.push('wrong_volume'); }
+  // Another book whose title only contains this one ("Dune Messiah", "Children of Dune" for "Dune"): every
+  // word of the title is in the release name, so the word count above cannot tell them apart
+  const titles = [book.title, ...(mainOnly ? [main] : [])];
+  if (titleInRelease(book, rel.title, titles, LANG_WORDS) === 'extended') { s -= 40; minus.push('other_title'); }
+  // Several books in one release ("Books 1-3", "Box Set", "Omnibus"): not the single book that was asked for
+  if (isBundle(rel.title) && !isBundle(book.title)) { s -= 40; minus.push('bundle'); }
 
   const authWords = book.authors.flatMap((x) => norm(x).split(' ')).filter((w) => w.length > 2);
   // A narrator counts by surname. Any word of the name was too little: "Felix von Manteuffel" matched
@@ -266,7 +281,7 @@ export function scoreRelease(book, rel) {
   // name it is most likely the current edition – shown, but never picked automatically
   const narratorMissing = book.requireNarrator && !plus.includes('narrator');
   if (narratorMissing) minus.push('narrator_missing');
-  return { score: s, ok: hit >= 0.75 && s >= 50 && !minus.includes('wrong_language') && !minus.includes('wrong_volume') && !minus.includes('no_seeders') && !narratorMissing && !authorMissing, minus, plus };
+  return { score: s, ok: hit >= 0.75 && s >= 50 && !minus.includes('wrong_language') && !minus.includes('wrong_volume') && !minus.includes('other_title') && !minus.includes('bundle') && !minus.includes('no_seeders') && !narratorMissing && !authorMissing, minus, plus };
 }
 
 /**

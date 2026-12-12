@@ -25,6 +25,8 @@ globalThis.fetch = async (u) => {
 };
 const { loadState, state, save } = await import('../src/store.mjs');
 await loadState();
+// stand-in files that no Audible running time would match: the verification gate has its own tests
+(await import('../src/store.mjs')).state.settings.general.verifyImports = false;
 if (phase === 'setup') {
   fs.mkdirSync(DL, { recursive: true });
   fs.writeFileSync(path.join(DL, 'book.m4b'), 'audio');
