@@ -1,0 +1,49 @@
+name: Upstream check
+
+# Forks only: once a week, look whether the original project has changes this fork lacks,
+# and keep one open issue saying so. It changes no code; syncing stays a deliberate step.
+on:
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    if: github.event.repository.fork
+    runs-on: ubuntu-latest
+    steps:
+      - name: Compare with upstream
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          parent="$(gh api "repos/$GITHUB_REPOSITORY" --jq .parent.full_name)"
+          branch="$(gh api "repos/$GITHUB_REPOSITORY" --jq .default_branch)"
+          behind="$(gh api "repos/$GITHUB_REPOSITORY/compare/${branch}...${parent%%/*}:${branch}" --jq .ahead_by)"
+          title="Upstream has new changes"
+          echo "$parent is $behind commit(s) ahead of this fork"
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY" --jq .has_issues)" != "true" ]; then
+            echo "::warning::Issues are switched off in this fork, so no reminder can be posted ($behind new upstream commit(s))."
+            exit 0
+          fi
+          open="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')"
+          if [ "$behind" = "0" ]; then
+            echo "Up to date with $parent"
+            [ -n "$open" ] && gh issue close "$open" --repo "$GITHUB_REPOSITORY" --comment "Up to date with $parent again."
+            exit 0
+          fi
+          body="$parent has $behind commit(s) on \`$branch\` that this fork does not have yet.
+
+          - Changes: https://github.com/$GITHUB_REPOSITORY/compare/${branch}...${parent%%/*}:${branch}
+          - To bring them in: on the fork's main page, **Sync fork → Update branch**. If GitHub reports a conflict, do not discard anything; get help resolving it.
+          - Then tag a new fork release (see FORK.md).
+
+          This issue closes itself once the fork is up to date."
+          if [ -n "$open" ]; then
+            gh issue edit "$open" --repo "$GITHUB_REPOSITORY" --body "$body"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
+          fi
